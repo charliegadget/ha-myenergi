@@ -40,8 +40,13 @@ def create_meta(
     category=None,
     icon=None,
     state_class=None,
+    value_fn=None,
 ):
-    """Create metadata for entity"""
+    """Create metadata for entity
+
+    value_fn, if given, is called with the device to get the state; otherwise
+    prop_name is read from the device as an attribute path.
+    """
     return {
         "name": name,
         "prop_name": prop_name,
@@ -50,8 +55,47 @@ def create_meta(
         "category": category,
         "icon": icon,
         "state_class": state_class,
+        "value_fn": value_fn,
         "attrs": {},
     }
+
+
+def _non_negative(value):
+    """Return value, or None if it is missing or negative (pymyenergi uses -1)."""
+    if value is None or value < 0:
+        return None
+    return value
+
+
+def _zappi_smart_boost_amount(device):
+    """Smart boost energy in kWh (sbk)."""
+    return _non_negative(device.smart_boost_amount)
+
+
+def _zappi_smart_boost_time(device):
+    """Smart boost time as HH:MM (sbh/sbm).
+
+    The API leaves sbm out when the minute is 0, so a missing minute counts as 0.
+    """
+    hour = _non_negative(device.smart_boost_start_hour)
+    if hour is None:
+        return None
+    minute = _non_negative(device.smart_boost_start_minute) or 0
+    return f"{hour:02d}:{minute:02d}"
+
+
+def _zappi_boost_amount(device):
+    """Manual boost energy in kWh (tbk)."""
+    return _non_negative(device.boost_amount)
+
+
+def _command_status(device):
+    """Raw command status of the device (cmt).
+
+    The value is undocumented. 254 is what an idle device reports; other
+    values appear while a command (mode change, boost) is being processed.
+    """
+    return device.data.get("cmt")
 
 
 def create_power_meta(name, prop_name, category=None):
@@ -391,6 +435,70 @@ async def async_setup_entry(hass, entry, async_add_devices):
                         None,
                         None,
                         "mdi:ev-plug-type2",
+                    ),
+                )
+            )
+            sensors.append(
+                MyenergiSensor(
+                    coordinator,
+                    device,
+                    entry,
+                    create_meta(
+                        "Smart boost energy",
+                        "smart_boost_amount",
+                        SensorDeviceClass.ENERGY,
+                        UnitOfEnergy.KILO_WATT_HOUR,
+                        None,
+                        "mdi:battery-clock",
+                        value_fn=_zappi_smart_boost_amount,
+                    ),
+                )
+            )
+            sensors.append(
+                MyenergiSensor(
+                    coordinator,
+                    device,
+                    entry,
+                    create_meta(
+                        "Smart boost time",
+                        "smart_boost_time",
+                        None,
+                        None,
+                        None,
+                        "mdi:clock-outline",
+                        value_fn=_zappi_smart_boost_time,
+                    ),
+                )
+            )
+            sensors.append(
+                MyenergiSensor(
+                    coordinator,
+                    device,
+                    entry,
+                    create_meta(
+                        "Boost energy",
+                        "boost_amount",
+                        SensorDeviceClass.ENERGY,
+                        UnitOfEnergy.KILO_WATT_HOUR,
+                        None,
+                        "mdi:lightning-bolt",
+                        value_fn=_zappi_boost_amount,
+                    ),
+                )
+            )
+            sensors.append(
+                MyenergiSensor(
+                    coordinator,
+                    device,
+                    entry,
+                    create_meta(
+                        "Command status",
+                        "command_status",
+                        None,
+                        None,
+                        ENTITY_CATEGORY_DIAGNOSTIC,
+                        "mdi:message-processing-outline",
+                        value_fn=_command_status,
                     ),
                 )
             )
@@ -761,7 +869,11 @@ class MyenergiSensor(MyenergiEntity, SensorEntity):
     @property
     def state(self):
         """Return the state of the sensor."""
-        value = operator.attrgetter(self.meta["prop_name"])(self.device)
+        value_fn = self.meta.get("value_fn")
+        if value_fn is not None:
+            value = value_fn(self.device)
+        else:
+            value = operator.attrgetter(self.meta["prop_name"])(self.device)
         if value is not None:
             self._attr_available = True
             return value

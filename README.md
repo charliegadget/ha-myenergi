@@ -40,6 +40,9 @@ It will create HA devices depending on what you have installed:
   - Power sensors for internal and external CT clamps (W)
   - Plug status sensor (EV Connected, Waiting for EV, Charging, EV Disconnected)
   - Charger status sensor (Paused, Charging, Boosting, Completed)
+  - Smart boost energy (kWh) and smart boost time (HH:MM) sensors; the smart boost currently set on the Zappi, for example by a smart tariff such as Octopus Intelligent
+  - Boost energy sensor (kWh); the amount of the last manual boost
+  - Command status diagnostic sensor; the raw value the Zappi reports while processing commands (254 when idle)
   - Minimum green level number input (%); how much power must be sourced from green sources (local generation) to do diversion charging
   - Service to start boost (provide boost amount in kWh as parameter)
   - Service to start smart boost (provide boost amount in kWh and desired finished time as parameters)
